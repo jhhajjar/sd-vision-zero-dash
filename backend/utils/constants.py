@@ -33,3 +33,8 @@ FOX5_HEADERS = {
     "Cache-Control": "no-cache",
     "TE": "trailers",
 }
+
+COLLISIONS_DF_URL = "https://seshat.datasd.org/traffic_collision_details/pd_collisions_details_datasd.csv"
+BEATS_DF_URL = (
+    "https://seshat.datasd.org/gis_police_beats/pd_beat_codes_list_datasd.csv"
+)

@@ -1,0 +1,36 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Parameters:
+  BucketName:
+    Type: String            # your existing bucket
+  GeocodingApiKey:
+    Type: String
+    NoEcho: true
+
+Resources:
+  UpdateGeoCodeFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: .
+      Handler: backend.scripts.update_geo_code.lambda_handler
+      Runtime: python3.12
+      Timeout: 300
+      MemorySize: 1024
+      Environment:
+        Variables:
+          # use whatever names aws_service / geocoding_service actually read
+          S3_BUCKET_NAME: !Ref BucketName
+          GEOCODING_API_KEY: !Ref GeocodingApiKey
+          NUM_TO_GEOCODE_AT_ONCE: "50"
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref BucketName
+      Events:
+        Hourly:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(0 1 * * *)
+            ScheduleExpressionTimezone: America/Los_Angeles

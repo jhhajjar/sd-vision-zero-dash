@@ -2,18 +2,18 @@ import re
 import pandas as pd
 import pytz
 
-from services.geocoding_service import geocode_address
-from utils.pd_enums import Column, translate_severity
-from utils.translations import NEIGHBORHOOD_TO_BEATS
-from entity.generated import Incident, IncidentFilter, IncidentList, IncidentMetadata
+from backend.services.geocoding_service import geocode_address
+from backend.utils.pd_enums import Column, translate_severity
+from backend.utils.constants import COLLISIONS_DF_URL, BEATS_DF_URL
+from backend.utils.translations import NEIGHBORHOOD_TO_BEATS
+from backend.entity.generated import (
+    Incident,
+    IncidentFilter,
+    IncidentList,
+    IncidentMetadata,
+)
 from typing import Tuple
 from datetime import date
-
-
-COLLISIONS_DF_URL = "https://seshat.datasd.org/traffic_collision_details/pd_collisions_details_datasd.csv"
-BEATS_DF_URL = (
-    "https://seshat.datasd.org/gis_police_beats/pd_beat_codes_list_datasd.csv"
-)
 
 
 def read_pd_csv(filter: IncidentFilter = {}) -> pd.DataFrame:
@@ -66,18 +66,8 @@ def read_pd_csv(filter: IncidentFilter = {}) -> pd.DataFrame:
     if "end_date" in filter:
         incident_df = incident_df[incident_df[Column.DATE_TIME] <= filter["end_date"]]
 
-    # Create a mapping: index = beat, value = neighborhood
-    mapping = beats_df.set_index(Column.BEAT)[Column.NEIGHBORHOOD]
-    # Create the new column in df1 by mapping the 'beat' column (default to "" if not found)
-    incident_df[Column.POLICE_BEAT] = (
-        incident_df[Column.POLICE_BEAT].map(mapping).fillna("")
-    )
-    incident_df[Column.HIT_RUN_LVL] = incident_df[Column.HIT_RUN_LVL].fillna("NONE")
-    incident_df[Column.DATE_TIME] = pd.to_datetime(incident_df[Column.DATE_TIME])
-    # incident_df = incident_df[incident_df[Column.PERSON_INJURY_LVL].notna()]
-    incident_df = incident_df.drop_duplicates(
-        [Column.DATE_TIME, Column.INJURED, Column.KILLED], keep="first"
-    )
+    # Add neighborhood column
+    incident_df = add_neighborhood_column(incident_df, beats_df)
     return incident_df.sort_values(by=Column.DATE_TIME, ascending=False)
 
 
@@ -92,6 +82,28 @@ def filter_date(start: str, end: str, incident_df: pd.DataFrame) -> pd.DataFrame
         (incident_df[Column.DATE_TIME] >= start_date)
         & (incident_df[Column.DATE_TIME] <= end_date)
     ]
+
+
+def add_neighborhood_column(incidents_df: pd.DataFrame, beats_df: pd.DataFrame = None):
+    if beats_df is None:
+        beats_df = pd.read_csv(BEATS_DF_URL)
+
+    mapping = beats_df.set_index(Column.BEAT)[Column.NEIGHBORHOOD]
+    incidents_df[Column.POLICE_BEAT] = (
+        incidents_df[Column.POLICE_BEAT].map(mapping).fillna("")
+    )
+    return incidents_df
+
+
+def add_coords_columns(incidents_df: pd.DataFrame, address_column=Column.FULL_ADDRESS):
+    unique_addresses = incidents_df[address_column].unique()
+    coords_df = pd.DataFrame(
+        [geocode_address(a) or (None, None) for a in unique_addresses],
+        index=unique_addresses,
+        columns=[Column.LATITUDE, Column.LONGITUDE],
+    )
+    incidents_df = incidents_df.join(coords_df, on=address_column)
+    return incidents_df
 
 
 def filter_for_casualties(incident_df: pd.DataFrame) -> pd.DataFrame:
@@ -154,8 +166,9 @@ def get_incidents_and_count(
     filter: object = {}, page: int = 1, page_size: int = 10
 ) -> Tuple[pd.DataFrame, int]:
     df = read_pd_csv(filter)
-    filtered_df = filter_for_casualties(df)
-    df_with_addresses = parse_full_address(filtered_df)
+    dedup_df = df.drop_duplicates(subset=Column.REPORT_ID)
+    filtered_df = filter_for_casualties(dedup_df)
+    df_with_addresses = add_full_address_column(filtered_df)
     paginated_df = paginate(df_with_addresses, page, page_size)
     return paginated_df, len(filtered_df)
 
@@ -189,7 +202,7 @@ def map_incident_df_to_incident_list_dto(
     )
 
 
-def parse_full_address(df: pd.DataFrame) -> pd.DataFrame:
+def add_full_address_column(df: pd.DataFrame) -> pd.DataFrame:
     """
     Parses the full address from the dataframe.
     """

@@ -25,6 +25,8 @@ class Column(StrEnum):
     INJURED = "INJURED"
     KILLED = "KILLED"
     HIT_RUN_LVL = "HIT_RUN_LVL"
+    LATITUDE = "latitude"
+    LONGITUDE = "longitude"
     FULL_ADDRESS = "full_address"
     BEAT = "beat"
     NEIGHBORHOOD = "neighborhood"

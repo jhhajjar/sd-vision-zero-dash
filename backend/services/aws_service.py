@@ -45,8 +45,10 @@ def upload_file_s3(df, file_name) -> bool:
     try:
         s3_client.put_object(Bucket=bucket, Key=file_name, Body=buffer.getvalue())
     except Exception as e:
-        print(e)
-        return False
+        raise e
+        # return False
+
+    print("File upload complete, new DF length:", len(df))
     return True
 
 
@@ -71,6 +73,6 @@ def read_file_s3(file_name) -> pd.DataFrame:
         df = pd.read_csv(response["Body"])
     except Exception as e:
         print(e)
-        return pd.DataFrame(columns=COLUMNS)
+        return None
 
     return df
