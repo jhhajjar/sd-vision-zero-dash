@@ -98,11 +98,20 @@ def add_neighborhood_column(incidents_df: pd.DataFrame, beats_df: pd.DataFrame =
     return incidents_df
 
 
-def add_coords_columns(incidents_df: pd.DataFrame, address_column=Column.FULL_ADDRESS):
+def add_coords_columns(
+    incidents_df: pd.DataFrame,
+    address_column=Column.FULL_ADDRESS,
+    num_addresses_to_encode=None,
+):
     unique_addresses = incidents_df[address_column].unique()
+    addresses_to_encode = (
+        unique_addresses[:num_addresses_to_encode]
+        if num_addresses_to_encode is not None
+        else unique_addresses
+    )
     coords_df = pd.DataFrame(
-        [geocode_address(a) or (None, None) for a in unique_addresses],
-        index=unique_addresses,
+        [geocode_address(a) or (None, None) for a in addresses_to_encode],
+        index=addresses_to_encode,
         columns=[Column.LATITUDE, Column.LONGITUDE],
     )
     incidents_df = incidents_df.join(coords_df, on=address_column)
