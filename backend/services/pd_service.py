@@ -85,6 +85,9 @@ def filter_date(start: str, end: str, incident_df: pd.DataFrame) -> pd.DataFrame
 
 
 def add_neighborhood_column(incidents_df: pd.DataFrame, beats_df: pd.DataFrame = None):
+    incidents_df[Column.ADDRESS_PD_INTERSECTING] = incidents_df[
+        Column.ADDRESS_PD_INTERSECTING
+    ].fillna("")
     if beats_df is None:
         beats_df = pd.read_csv(BEATS_DF_URL)
 
@@ -213,15 +216,15 @@ def add_full_address_column(df: pd.DataFrame) -> pd.DataFrame:
             # If there is a st number, there is no intersection
             address = (
                 f"{str(row[Column.ADDRESS_NO_PRIMARY]).split('.')[0]}" + " " + address
-            )
-        else:
+            ).strip()
+        elif row[Column.ADDRESS_PD_INTERSECTING].strip():
             # else use the intersecting st
             address += (
                 " and "
                 + f"{row[Column.ADDRESS_PD_INTERSECTING]} {row[Column.ADDRESS_NAME_INTERSECTING]} {row[Column.ADDRESS_SFX_INTERSECTING]}"
             )
         address = address + ", SAN DIEGO, CA"
-        return re.sub(" +", " ", address)
+        return re.sub(" +", " ", address.strip())
 
     df[Column.FULL_ADDRESS] = df.apply(construct_full_address, axis=1)
     return df
