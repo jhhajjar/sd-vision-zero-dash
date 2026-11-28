@@ -26,7 +26,6 @@ def main():
     full_history_with_addresses_df = add_full_address_column(full_history_df)
     # Read the geo_coding df
     geo_coding_df = read_geo_coding_df()
-    # print(geo_coding_df.head(15))
     # Filter the df for addresses which haven't been geo-coded
     geo_coded_addresses = (
         geo_coding_df[Column.FULL_ADDRESS].unique() if geo_coding_df is not None else {}
