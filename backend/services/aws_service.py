@@ -1,7 +1,10 @@
+import logging
 import boto3
 import os
 import pandas as pd
 from io import StringIO
+
+logger = logging.getLogger(__name__)
 
 COLUMNS = [
     "id",
@@ -45,7 +48,7 @@ def upload_file_s3(df, file_name) -> bool:
     try:
         s3_client.put_object(Bucket=bucket, Key=file_name, Body=buffer.getvalue())
     except Exception as e:
-        raise e
+        logger.error(e)
         # return False
 
     print("File upload complete, new DF length:", len(df))
@@ -72,7 +75,7 @@ def read_file_s3(file_name, dtypes=None) -> pd.DataFrame:
         response = s3_client.get_object(Bucket=bucket_name, Key=file_name)
         df = pd.read_csv(response["Body"], dtype=dtypes)
     except Exception as e:
-        print(e)
+        logger.error(e)
         return None
 
     return df

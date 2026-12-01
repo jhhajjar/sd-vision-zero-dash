@@ -1,4 +1,6 @@
 import os
+import sys
+import logging
 from backend.services.aws_service import read_file_s3
 from backend.services.pd_service import (
     get_incident_metadata,
@@ -11,6 +13,13 @@ from backend.entity.generated import IncidentFilter, IncidentList, IncidentMetad
 from flask_cors import CORS
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, request
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
+    stream=sys.stdout,  # Railway captures stdout/stderr
+    force=True,  # replace any handlers already on the root logger
+)
 
 app = Flask(__name__)
 load_dotenv()
