@@ -1,6 +1,9 @@
 import os
 import requests
+import logging
 from typing import Optional, Dict, Tuple
+
+logger = logging.getLogger(__name__)
 
 # In-memory cache for geocoded addresses
 _geocode_cache: Dict[str, Tuple[float, float]] = {}
@@ -19,7 +22,7 @@ def geocode_address(address: str) -> Optional[Tuple[float, float]]:
 
     api_key = os.getenv("GOOGLE_MAPS_API_KEY")
     if not api_key:
-        print("Warning: GOOGLE_MAPS_API_KEY environment variable not set")
+        logger.warning("Warning: GOOGLE_MAPS_API_KEY environment variable not set")
         return None
 
     base_url = "https://maps.googleapis.com/maps/api/geocode/json"
@@ -37,5 +40,5 @@ def geocode_address(address: str) -> Optional[Tuple[float, float]]:
             return coords
         return None
     except Exception as e:
-        print(f"Geocoding error for {address}: {e}")
+        logger.error(f"Geocoding error for {address}: {e}")
         return None
