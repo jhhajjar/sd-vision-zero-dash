@@ -14,15 +14,16 @@ def geocode_address(address: str) -> Optional[Tuple[float, float]]:
     Convert address to lat/lng using Google Geocoding API.
     Returns (latitude, longitude) tuple or None if geocoding fails.
     """
+    logger.info(f"Geocoding address [{address}]")
     if not address:
         return None
 
     if address in _geocode_cache:
         return _geocode_cache[address]
 
-    api_key = os.getenv("GOOGLE_MAPS_API_KEY")
+    api_key = os.getenv("GEOCODING_API_KEY")
     if not api_key:
-        logger.warning("Warning: GOOGLE_MAPS_API_KEY environment variable not set")
+        logger.warning("Warning: GEOCODING_API_KEY environment variable not set")
         return None
 
     base_url = "https://maps.googleapis.com/maps/api/geocode/json"
