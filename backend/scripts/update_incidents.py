@@ -1,3 +1,4 @@
+import datetime
 import os
 
 from backend.services.aws_service import read_file_s3, upload_file_s3
@@ -8,13 +9,17 @@ from backend.services.pd_service import (
     filter_for_casualties,
     read_pd_csv,
 )
+from backend.utils.constants import COLLISIONS_DF_DTYPES
 from backend.utils.pd_enums import Column
 from dotenv import load_dotenv
 
-import numpy as np
 import pandas as pd
 
 load_dotenv()
+
+
+def log(msg: str):
+    print(f"[{datetime.datetime.now()}] {msg}")
 
 
 def transform_incidents_df(incidents_df, to_encode):
@@ -25,15 +30,17 @@ def transform_incidents_df(incidents_df, to_encode):
 
 
 def get_current_incidents_df():
-    current_incident_df = read_file_s3(os.getenv("S3_INCIDENTS_FILENAME"))
+    current_incident_df = read_file_s3(
+        os.getenv("S3_INCIDENTS_FILENAME"), dtypes=COLLISIONS_DF_DTYPES
+    )
     return current_incident_df
 
 
 def get_unique_report_ids(df):
     if len(df) > 0:
-        return df[Column.REPORT_ID].unique()
+        return set(df[Column.REPORT_ID].unique())
     else:
-        return np.array([])
+        return set([])
 
 
 def main():
@@ -52,7 +59,7 @@ def main():
     )
     # Get the report ids that exist in there
     existing_report_ids = (
-        get_unique_report_ids(has_coords_df) if has_coords_df is not None else {}
+        get_unique_report_ids(has_coords_df) if has_coords_df is not None else set([])
     )
 
     # Get the full incident df
@@ -63,12 +70,19 @@ def main():
         ~(full_history_df[Column.REPORT_ID].isin(existing_report_ids))
     ]
     # Transform the incident df
-    transformed_net_new_df = transform_incidents_df(net_new_df, 200)
+    transformed_net_new_df = transform_incidents_df(net_new_df, 15)
     # Append to current df
     full_df = (
-        pd.concat([transformed_net_new_df, current_incident_df])
-        if current_incident_df is not None
+        pd.concat([transformed_net_new_df, has_coords_df])
+        if has_coords_df is not None
         else transformed_net_new_df
+    )
+
+    full_geocoded_df = full_df[
+        (full_df[Column.LATITUDE].notna() & full_df[Column.LONGITUDE].notna())
+    ]
+    log(
+        f"DataFrame now has {full_geocoded_df[Column.FULL_ADDRESS].nunique()} unique, geocoded addresses in {full_geocoded_df.shape[0]} rows"
     )
 
     # Upload to s3

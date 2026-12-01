@@ -35,6 +35,7 @@ def geocode_address(address: str) -> Optional[Tuple[float, float]]:
             coords = (location["lat"], location["lng"])
             _geocode_cache[address] = coords
             return coords
+        print("Non raised error")
         return None
     except Exception as e:
         print(f"Geocoding error for {address}: {e}")

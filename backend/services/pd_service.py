@@ -4,7 +4,11 @@ import pytz
 
 from backend.services.geocoding_service import geocode_address
 from backend.utils.pd_enums import Column, translate_severity
-from backend.utils.constants import COLLISIONS_DF_URL, BEATS_DF_URL
+from backend.utils.constants import (
+    COLLISIONS_DF_DTYPES,
+    COLLISIONS_DF_URL,
+    BEATS_DF_URL,
+)
 from backend.utils.translations import NEIGHBORHOOD_TO_BEATS
 from backend.entity.generated import (
     Incident,
@@ -38,8 +42,12 @@ def read_pd_csv(filter: IncidentFilter = {}) -> pd.DataFrame:
     hit_run_lvl: Level of violation, if collision was a hit & run
     """
 
-    incident_df = pd.read_csv(COLLISIONS_DF_URL, parse_dates=[Column.DATE_TIME])
+    incident_df = pd.read_csv(
+        COLLISIONS_DF_URL, parse_dates=[Column.DATE_TIME], dtype=COLLISIONS_DF_DTYPES
+    )
     beats_df = pd.read_csv(BEATS_DF_URL)
+
+    clean_columns(incident_df)
 
     if "neighborhoods" in filter:
         beats_to_include = []
@@ -69,6 +77,10 @@ def read_pd_csv(filter: IncidentFilter = {}) -> pd.DataFrame:
     # Add neighborhood column
     incident_df = add_neighborhood_column(incident_df, beats_df)
     return incident_df.sort_values(by=Column.DATE_TIME, ascending=False)
+
+
+def clean_columns(incident_df):
+    incident_df[Column.REPORT_ID] = incident_df[Column.REPORT_ID].str.strip()
 
 
 def filter_date(start: str, end: str, incident_df: pd.DataFrame) -> pd.DataFrame:
