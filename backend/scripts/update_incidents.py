@@ -17,16 +17,11 @@ import pandas as pd
 
 load_dotenv()
 
+ADDRESSES_TO_ENCODE = 20
+
 
 def log(msg: str):
     print(f"[{datetime.datetime.now()}] {msg}")
-
-
-def transform_incidents_df(incidents_df, to_encode):
-    incidents_df = add_neighborhood_column(incidents_df)
-    incidents_df = add_full_address_column(incidents_df)
-    incidents_df = add_coords_columns(incidents_df, num_addresses_to_encode=to_encode)
-    return incidents_df.sort_values(by=Column.DATE_TIME, ascending=False)
 
 
 def get_current_incidents_df():
@@ -41,6 +36,36 @@ def get_unique_report_ids(df):
         return set(df[Column.REPORT_ID].unique())
     else:
         return set([])
+
+
+def read_gc_cache_df():
+    return read_file_s3(os.getenv("S3_GC_CACHE_FILENAME"))
+
+
+def gc_df_to_cache(geo_code_cache_df):
+    if geo_code_cache_df is None:
+        return {}
+    return {
+        address: (lat, lng)
+        for address, lat, lng in zip(
+            geo_code_cache_df[Column.FULL_ADDRESS],
+            geo_code_cache_df[Column.LATITUDE],
+            geo_code_cache_df[Column.LONGITUDE],
+        )
+    }
+
+
+def get_coord_cache():
+    gc_cache_df = read_gc_cache_df()
+    return gc_df_to_cache(gc_cache_df)
+
+
+def cache_to_gc_df(cache):
+    """Convert {address: (lat, lng)} to a dataframe with address, latitude, longitude columns."""
+    return pd.DataFrame(
+        [(address, lat, lng) for address, (lat, lng) in cache.items()],
+        columns=[Column.FULL_ADDRESS, Column.LATITUDE, Column.LONGITUDE],
+    )
 
 
 def main():
@@ -69,13 +94,30 @@ def main():
     net_new_df = full_history_df[
         ~(full_history_df[Column.REPORT_ID].isin(existing_report_ids))
     ]
-    # Transform the incident df
-    transformed_net_new_df = transform_incidents_df(net_new_df, 15)
+
+    ### Transform the incident df
+    # Add neighborhood
+    add_neighborhood_column(net_new_df)
+    # Add address
+    add_full_address_column(net_new_df)
+    ## Add coords
+    # Get the coordinates cache
+    coord_cache = get_coord_cache()
+    # Add the column
+    add_coords_columns(
+        net_new_df,
+        coords_cache=coord_cache,
+        num_addresses_to_encode=ADDRESSES_TO_ENCODE,
+    )
+
+    # Sort
+    net_new_df.sort_values(by=Column.DATE_TIME, ascending=False, inplace=True)
+
     # Append to current df
     full_df = (
-        pd.concat([transformed_net_new_df, has_coords_df])
+        pd.concat([net_new_df, has_coords_df])
         if has_coords_df is not None
-        else transformed_net_new_df
+        else net_new_df
     )
 
     full_geocoded_df = full_df[
@@ -87,6 +129,9 @@ def main():
 
     # Upload to s3
     upload_file_s3(full_df, os.getenv("S3_INCIDENTS_FILENAME"))
+    # Save new coordinates
+    gc_cache_df = cache_to_gc_df(coord_cache)
+    upload_file_s3(gc_cache_df, os.getenv("S3_GC_CACHE_FILENAME"))
 
 
 if __name__ == "__main__":

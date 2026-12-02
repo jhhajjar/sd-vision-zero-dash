@@ -112,6 +112,7 @@ def add_neighborhood_column(incidents_df: pd.DataFrame, beats_df: pd.DataFrame =
 
 def add_coords_columns(
     incidents_df: pd.DataFrame,
+    coords_cache: dict = None,
     address_column=Column.FULL_ADDRESS,
     num_addresses_to_encode=None,
 ):
@@ -122,7 +123,10 @@ def add_coords_columns(
         else unique_addresses
     )
     coords_df = pd.DataFrame(
-        [geocode_address(a) or (None, None) for a in addresses_to_encode],
+        [
+            geocode_address(a, gc_cache=coords_cache) or (None, None)
+            for a in addresses_to_encode
+        ],
         index=addresses_to_encode,
         columns=[Column.LATITUDE, Column.LONGITUDE],
     )
