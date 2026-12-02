@@ -1,25 +1,19 @@
 import os
-import sys
-import logging
 from backend.services.aws_service import read_file_s3
 from backend.services.pd_service import (
     get_incident_metadata,
     get_incidents_and_count,
     map_incident_df_to_incident_list_dto,
-    read_pd_csv,
+    read_incidents_df,
     filter_for_casualties,
 )
 from backend.entity.generated import IncidentFilter, IncidentList, IncidentMetadata
+from backend.utils.logging import setup_logging
 from flask_cors import CORS
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, request
 
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO").upper(),
-    format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
-    stream=sys.stdout,  # Railway captures stdout/stderr
-    force=True,  # replace any handlers already on the root logger
-)
+setup_logging()
 
 app = Flask(__name__)
 load_dotenv()
@@ -65,7 +59,7 @@ def incidents() -> tuple[Response, int]:
 
 @app.route("/incidents/metadata")
 def incident_metadata() -> tuple[Response, int]:
-    df = read_pd_csv()
+    df = read_incidents_df()
     filtered_df = filter_for_casualties(df)
     metadata: IncidentMetadata = get_incident_metadata(filtered_df)
     return jsonify(metadata.model_dump(mode="json", by_alias=True)), 200

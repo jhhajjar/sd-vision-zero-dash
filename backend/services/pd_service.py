@@ -1,8 +1,11 @@
+import os
 import re
 import pandas as pd
 import pytz
 
+from backend.services.aws_service import read_file_s3
 from backend.services.geocoding_service import geocode_address
+from backend.utils.clean import clean_float
 from backend.utils.pd_enums import Column, translate_severity
 from backend.utils.constants import (
     COLLISIONS_DF_DTYPES,
@@ -79,6 +82,42 @@ def read_pd_csv(filter: IncidentFilter = {}) -> pd.DataFrame:
     return incident_df.sort_values(by=Column.DATE_TIME, ascending=False)
 
 
+def read_incidents_df(filter={}):
+    incident_df = read_file_s3(
+        os.getenv("S3_INCIDENTS_FILENAME"), dtypes=COLLISIONS_DF_DTYPES
+    )
+    incident_df[Column.DATE_TIME] = pd.to_datetime(incident_df[Column.DATE_TIME])
+    clean_columns(incident_df)
+    incident_df = incident_df.drop_duplicates(Column.REPORT_ID, keep="last")
+
+    if "neighborhoods" in filter:
+        beats_to_include = []
+        for neighborhood in filter["neighborhoods"]:
+            beats_to_include.extend(NEIGHBORHOOD_TO_BEATS.get(neighborhood, []))
+        incident_df = incident_df[
+            incident_df[Column.POLICE_BEAT].isin(beats_to_include)
+        ]
+
+    if "severity" in filter:
+        severity_lvl = filter["severity"]
+        valid_values = translate_severity(severity_lvl)
+        incident_df = incident_df[
+            incident_df[Column.PERSON_INJURY_LVL].isin(valid_values)
+        ]
+
+    if ("start_date" in filter) and ("end_date" in filter):
+        if filter["start_date"] > filter["end_date"]:
+            raise ValueError("Cannot have start date greater than end date")
+
+    if "start_date" in filter:
+        incident_df = incident_df[incident_df[Column.DATE_TIME] >= filter["start_date"]]
+
+    if "end_date" in filter:
+        incident_df = incident_df[incident_df[Column.DATE_TIME] <= filter["end_date"]]
+
+    return incident_df.sort_values(by=Column.DATE_TIME, ascending=False)
+
+
 def clean_columns(incident_df):
     incident_df[Column.REPORT_ID] = incident_df[Column.REPORT_ID].str.strip()
 
@@ -97,17 +136,40 @@ def filter_date(start: str, end: str, incident_df: pd.DataFrame) -> pd.DataFrame
 
 
 def add_neighborhood_column(incidents_df: pd.DataFrame, beats_df: pd.DataFrame = None):
-    incidents_df[Column.ADDRESS_PD_INTERSECTING] = incidents_df[
-        Column.ADDRESS_PD_INTERSECTING
-    ].fillna("")
     if beats_df is None:
         beats_df = pd.read_csv(BEATS_DF_URL)
 
     mapping = beats_df.set_index(Column.BEAT)[Column.NEIGHBORHOOD]
-    incidents_df[Column.POLICE_BEAT] = (
+    incidents_df[Column.NEIGHBORHOOD] = (
         incidents_df[Column.POLICE_BEAT].map(mapping).fillna("")
     )
     return incidents_df
+
+
+def add_full_address_column(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Parses the full address from the dataframe.
+    """
+    df[Column.ADDRESS_PD_INTERSECTING] = df[Column.ADDRESS_PD_INTERSECTING].fillna("")
+
+    def construct_full_address(row):
+        address = f"{row[Column.ADDRESS_PD_PRIMARY]} {row[Column.ADDRESS_ROAD_PRIMARY]} {row[Column.ADDRESS_SFX_PRIMARY]}"
+        if row[Column.ADDRESS_NO_PRIMARY] > 0:
+            # If there is a st number, there is no intersection
+            address = (
+                f"{str(row[Column.ADDRESS_NO_PRIMARY]).split('.')[0]}" + " " + address
+            ).strip()
+        elif row[Column.ADDRESS_PD_INTERSECTING].strip():
+            # else use the intersecting st
+            address += (
+                " and "
+                + f"{row[Column.ADDRESS_PD_INTERSECTING]} {row[Column.ADDRESS_NAME_INTERSECTING]} {row[Column.ADDRESS_SFX_INTERSECTING]}"
+            )
+        address = address + ", SAN DIEGO, CA"
+        return re.sub(" +", " ", address.strip())
+
+    df[Column.FULL_ADDRESS] = df.apply(construct_full_address, axis=1)
+    return df
 
 
 def add_coords_columns(
@@ -168,11 +230,8 @@ def map_incident_dict_to_incident_dto(incident_dicts: list[dict]) -> list[Incide
     incident_dtos: list[Incident] = []
     for incident_dict in incident_dicts:
         full_address: str = incident_dict.get(Column.FULL_ADDRESS)
-
-        # Geocode the address to get lat/lng
-        coords = geocode_address(full_address)
-        latitude: float | None = coords[0] if coords else None
-        longitude: float | None = coords[1] if coords else None
+        lat = clean_float(incident_dict.get(Column.LATITUDE))
+        lng = clean_float(incident_dict.get(Column.LONGITUDE))
 
         incident_dtos.append(
             Incident(
@@ -181,10 +240,10 @@ def map_incident_dict_to_incident_dto(incident_dicts: list[dict]) -> list[Incide
                 charge_desc=map_charge_desc(incident_dict.get(Column.CHARGE_DESC)),
                 injured=int(incident_dict.get(Column.INJURED)),
                 killed=int(incident_dict.get(Column.KILLED)),
-                neighborhood=incident_dict.get(Column.POLICE_BEAT),
+                neighborhood=str(incident_dict.get(Column.NEIGHBORHOOD, "")),
                 full_address=full_address,
-                latitude=latitude,
-                longitude=longitude,
+                latitude=lat,
+                longitude=lng,
             )
         )
     return incident_dtos
@@ -193,12 +252,10 @@ def map_incident_dict_to_incident_dto(incident_dicts: list[dict]) -> list[Incide
 def get_incidents_and_count(
     filter: object = {}, page: int = 1, page_size: int = 10
 ) -> Tuple[pd.DataFrame, int]:
-    df = read_pd_csv(filter)
-    dedup_df = df.drop_duplicates(subset=Column.REPORT_ID)
-    filtered_df = filter_for_casualties(dedup_df)
-    df_with_addresses = add_full_address_column(filtered_df)
+    df = read_incidents_df(filter)
+    df_with_addresses = add_full_address_column(df)
     paginated_df = paginate(df_with_addresses, page, page_size)
-    return paginated_df, len(filtered_df)
+    return paginated_df, len(df)
 
 
 def get_incident_metadata(df: pd.DataFrame) -> IncidentMetadata:
@@ -228,28 +285,3 @@ def map_incident_df_to_incident_list_dto(
         page_size=page_size,
         total_incidents=total,
     )
-
-
-def add_full_address_column(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Parses the full address from the dataframe.
-    """
-
-    def construct_full_address(row):
-        address = f"{row[Column.ADDRESS_PD_PRIMARY]} {row[Column.ADDRESS_ROAD_PRIMARY]} {row[Column.ADDRESS_SFX_PRIMARY]}"
-        if row[Column.ADDRESS_NO_PRIMARY] > 0:
-            # If there is a st number, there is no intersection
-            address = (
-                f"{str(row[Column.ADDRESS_NO_PRIMARY]).split('.')[0]}" + " " + address
-            ).strip()
-        elif row[Column.ADDRESS_PD_INTERSECTING].strip():
-            # else use the intersecting st
-            address += (
-                " and "
-                + f"{row[Column.ADDRESS_PD_INTERSECTING]} {row[Column.ADDRESS_NAME_INTERSECTING]} {row[Column.ADDRESS_SFX_INTERSECTING]}"
-            )
-        address = address + ", SAN DIEGO, CA"
-        return re.sub(" +", " ", address.strip())
-
-    df[Column.FULL_ADDRESS] = df.apply(construct_full_address, axis=1)
-    return df

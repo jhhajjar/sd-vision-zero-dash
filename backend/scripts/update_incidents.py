@@ -1,5 +1,7 @@
 import datetime
+import logging
 import os
+import sys
 
 from backend.services.aws_service import read_file_s3, upload_file_s3
 from backend.services.pd_service import (
@@ -10,6 +12,7 @@ from backend.services.pd_service import (
     read_pd_csv,
 )
 from backend.utils.constants import COLLISIONS_DF_DTYPES
+from backend.utils.logging import setup_logging
 from backend.utils.pd_enums import Column
 from dotenv import load_dotenv
 
@@ -17,7 +20,14 @@ import pandas as pd
 
 load_dotenv()
 
-ADDRESSES_TO_ENCODE = 20
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
+    stream=sys.stdout,  # Railway captures stdout/stderr
+    force=True,  # replace any handlers already on the root logger
+)
+
+ADDRESSES_TO_ENCODE = 10
 
 
 def log(msg: str):
@@ -69,6 +79,7 @@ def cache_to_gc_df(cache):
 
 
 def main():
+    setup_logging()
     # First we read the current incident df
     current_incident_df = get_current_incidents_df()
     # Find rows with latitude and longitude
