@@ -49,7 +49,7 @@ def upload_file_s3(df, file_name) -> bool:
         s3_client.put_object(Bucket=bucket, Key=file_name, Body=buffer.getvalue())
     except Exception as e:
         logger.error(e)
-        # return False
+        return False
 
     print("File upload complete, new DF length:", len(df))
     return True
