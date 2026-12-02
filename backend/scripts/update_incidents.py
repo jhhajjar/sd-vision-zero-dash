@@ -97,14 +97,14 @@ def main():
 
     ### Transform the incident df
     # Add neighborhood
-    add_neighborhood_column(net_new_df)
+    net_new_df = add_neighborhood_column(net_new_df)
     # Add address
-    add_full_address_column(net_new_df)
+    net_new_df = add_full_address_column(net_new_df)
     ## Add coords
     # Get the coordinates cache
     coord_cache = get_coord_cache()
     # Add the column
-    add_coords_columns(
+    net_new_df = add_coords_columns(
         net_new_df,
         coords_cache=coord_cache,
         num_addresses_to_encode=ADDRESSES_TO_ENCODE,
