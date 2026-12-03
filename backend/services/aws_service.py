@@ -50,14 +50,16 @@ def upload_file_s3(df, file_name) -> bool:
     except Exception as e:
         logger.error(e)
         return False
+
+    print("File upload complete, new DF length:", len(df))
     return True
 
 
-def read_file_s3(file_name) -> pd.DataFrame:
+def read_file_s3(file_name, dtypes=None) -> pd.DataFrame:
     """Read transaction list from an S3 bucket
 
     :param file_name: File to read
-    :param object_name: S3 object name. If not specified then file_name is used
+    :param dtypes: Type of dtypes to read the csv with
     :return: True if file was uploaded, else False
     """
     access_key = os.getenv("S3_ACCESS_KEY")
@@ -71,9 +73,9 @@ def read_file_s3(file_name) -> pd.DataFrame:
     )
     try:
         response = s3_client.get_object(Bucket=bucket_name, Key=file_name)
-        df = pd.read_csv(response["Body"])
+        df = pd.read_csv(response["Body"], dtype=dtypes)
     except Exception as e:
         logger.error(e)
-        return pd.DataFrame(columns=COLUMNS)
+        return None
 
     return df

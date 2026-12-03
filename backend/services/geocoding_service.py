@@ -5,11 +5,10 @@ from typing import Optional, Dict, Tuple
 
 logger = logging.getLogger(__name__)
 
-# In-memory cache for geocoded addresses
-_geocode_cache: Dict[str, Tuple[float, float]] = {}
 
-
-def geocode_address(address: str) -> Optional[Tuple[float, float]]:
+def geocode_address(
+    address: str, gc_cache: Dict[str, Tuple[float, float]] = {}
+) -> Optional[Tuple[float, float]]:
     """
     Convert address to lat/lng using Google Geocoding API.
     Returns (latitude, longitude) tuple or None if geocoding fails.
@@ -18,8 +17,8 @@ def geocode_address(address: str) -> Optional[Tuple[float, float]]:
     if not address:
         return None
 
-    if address in _geocode_cache:
-        return _geocode_cache[address]
+    if gc_cache and address in gc_cache:
+        return gc_cache[address]
 
     api_key = os.getenv("GEOCODING_API_KEY")
     if not api_key:
@@ -37,8 +36,9 @@ def geocode_address(address: str) -> Optional[Tuple[float, float]]:
         if data["status"] == "OK" and data["results"]:
             location = data["results"][0]["geometry"]["location"]
             coords = (location["lat"], location["lng"])
-            _geocode_cache[address] = coords
+            gc_cache[address] = coords
             return coords
+        logger.error("Non raised error", response.__dict__)
         return None
     except Exception as e:
         logger.error(f"Geocoding error for {address}: {e}")

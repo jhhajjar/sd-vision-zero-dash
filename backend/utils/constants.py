@@ -1,3 +1,6 @@
+from backend.utils.pd_enums import Column
+
+
 NBC7_HEADERS = {
     "Host": "www.nbcsandiego.com",
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:141.0) Gecko/20100101 Firefox/141.0",
@@ -33,3 +36,10 @@ FOX5_HEADERS = {
     "Cache-Control": "no-cache",
     "TE": "trailers",
 }
+
+COLLISIONS_DF_URL = "https://seshat.datasd.org/traffic_collision_details/pd_collisions_details_datasd.csv"
+BEATS_DF_URL = (
+    "https://seshat.datasd.org/gis_police_beats/pd_beat_codes_list_datasd.csv"
+)
+
+COLLISIONS_DF_DTYPES = {Column.REPORT_ID: str}
