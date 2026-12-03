@@ -1,4 +1,4 @@
-from backend.utils.pd_enums import Column
+from utils.pd_enums import Column
 
 
 NBC7_HEADERS = {
