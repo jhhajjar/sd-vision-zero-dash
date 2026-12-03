@@ -11,6 +11,7 @@ import React from "react";
 import CircularProgress from "@mui/material/CircularProgress";
 import Box from "@mui/material/Box";
 import { alpha, Theme } from "@mui/material/styles";
+import { Typography } from "@mui/material";
 
 interface TableProps {
   incidents: Incident[];
@@ -55,6 +56,29 @@ export const IncidentTable: React.FC<TableProps> = (props: TableProps) => {
   const handleChangePage = async (_: unknown, newPage: number) => {
     await onPageChange(_, newPage);
   };
+
+  const emptyTable = (
+    <TableRow sx={{ height: "100%" }}>
+      <TableCell
+        colSpan={5}
+        sx={{
+          height: "100%",
+          borderBottom: "none",
+        }}
+      >
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            height: "100%",
+          }}
+        >
+          <Typography>No incidents match the filter criteria.</Typography>
+        </Box>
+      </TableCell>
+    </TableRow>
+  );
 
   const spinner = (
     <TableRow sx={{ height: "100%" }}>
@@ -110,32 +134,34 @@ export const IncidentTable: React.FC<TableProps> = (props: TableProps) => {
           <TableBody sx={loading ? { height: "100%" } : undefined}>
             {loading
               ? spinner
-              : incidents?.map((row) => {
-                  return (
-                    <TableRow
-                      key={row.report_id}
-                      sx={(theme: Theme) => ({
-                        backgroundColor:
-                          hoveredIncidentId === row.report_id
-                            ? theme.palette.action.hover
-                            : alpha(theme.palette.common.white, 0.06),
-                        cursor: "pointer",
-                      })}
-                      onMouseEnter={() => onHoverChange(row.report_id)}
-                      onMouseLeave={() => onHoverChange(null)}
-                      onClick={() => setClickedIncidentId(row.report_id)}
-                    >
-                      {columns.map((column) => {
-                        const value = row[column.id];
-                        return (
-                          <TableCell key={column.id} align={column.align}>
-                            {value}
-                          </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  );
-                })}
+              : incidents.length === 0
+                ? emptyTable
+                : incidents?.map((row) => {
+                    return (
+                      <TableRow
+                        key={row.report_id}
+                        sx={(theme: Theme) => ({
+                          backgroundColor:
+                            hoveredIncidentId === row.report_id
+                              ? theme.palette.action.hover
+                              : alpha(theme.palette.common.white, 0.06),
+                          cursor: "pointer",
+                        })}
+                        onMouseEnter={() => onHoverChange(row.report_id)}
+                        onMouseLeave={() => onHoverChange(null)}
+                        onClick={() => setClickedIncidentId(row.report_id)}
+                      >
+                        {columns.map((column) => {
+                          const value = row[column.id];
+                          return (
+                            <TableCell key={column.id} align={column.align}>
+                              {value}
+                            </TableCell>
+                          );
+                        })}
+                      </TableRow>
+                    );
+                  })}
           </TableBody>
         </Table>
       </TableContainer>

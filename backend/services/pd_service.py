@@ -253,8 +253,7 @@ def get_incidents_and_count(
     filter: object = {}, page: int = 1, page_size: int = 10
 ) -> Tuple[pd.DataFrame, int]:
     df = read_incidents_df(filter)
-    df_with_addresses = add_full_address_column(df)
-    paginated_df = paginate(df_with_addresses, page, page_size)
+    paginated_df = paginate(df, page, page_size)
     return paginated_df, len(df)
 
 
