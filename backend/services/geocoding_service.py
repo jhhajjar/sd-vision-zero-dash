@@ -38,7 +38,7 @@ def geocode_address(
             coords = (location["lat"], location["lng"])
             gc_cache[address] = coords
             return coords
-        logger.error("Non raised error", data)
+        logger.error("Non raised error", response.__dict__)
         return None
     except Exception as e:
         logger.error(f"Geocoding error for {address}: {e}")

@@ -27,7 +27,7 @@ logging.basicConfig(
     force=True,  # replace any handlers already on the root logger
 )
 
-ADDRESSES_TO_ENCODE = 10
+ADDRESSES_TO_ENCODE = 400
 
 
 def log(msg: str):
