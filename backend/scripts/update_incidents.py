@@ -3,17 +3,17 @@ import logging
 import os
 import sys
 
-from backend.services.aws_service import read_file_s3, upload_file_s3
-from backend.services.pd_service import (
+from services.aws_service import read_file_s3, upload_file_s3
+from services.pd_service import (
     add_coords_columns,
     add_full_address_column,
     add_neighborhood_column,
     filter_for_casualties,
     read_pd_csv,
 )
-from backend.utils.constants import COLLISIONS_DF_DTYPES
-from backend.utils.logging import setup_logging
-from backend.utils.pd_enums import Column
+from utils.constants import COLLISIONS_DF_DTYPES
+from utils.logging import setup_logging
+from utils.pd_enums import Column
 from dotenv import load_dotenv
 
 import pandas as pd

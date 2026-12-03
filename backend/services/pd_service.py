@@ -3,17 +3,17 @@ import re
 import pandas as pd
 import pytz
 
-from backend.services.aws_service import read_file_s3
-from backend.services.geocoding_service import geocode_address
-from backend.utils.clean import clean_float
-from backend.utils.pd_enums import Column, translate_severity
-from backend.utils.constants import (
+from services.aws_service import read_file_s3
+from services.geocoding_service import geocode_address
+from utils.clean import clean_float
+from utils.pd_enums import Column, translate_severity
+from utils.constants import (
     COLLISIONS_DF_DTYPES,
     COLLISIONS_DF_URL,
     BEATS_DF_URL,
 )
-from backend.utils.translations import NEIGHBORHOOD_TO_BEATS
-from backend.entity.generated import (
+from utils.translations import NEIGHBORHOOD_TO_BEATS
+from entity.generated import (
     Incident,
     IncidentFilter,
     IncidentList,

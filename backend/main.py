@@ -1,14 +1,14 @@
 import os
-from backend.services.aws_service import read_file_s3
-from backend.services.pd_service import (
+from services.aws_service import read_file_s3
+from services.pd_service import (
     get_incident_metadata,
     get_incidents_and_count,
     map_incident_df_to_incident_list_dto,
     read_incidents_df,
     filter_for_casualties,
 )
-from backend.entity.generated import IncidentFilter, IncidentList, IncidentMetadata
-from backend.utils.logging import setup_logging
+from entity.generated import IncidentFilter, IncidentList, IncidentMetadata
+from utils.logging import setup_logging
 from flask_cors import CORS
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, request
