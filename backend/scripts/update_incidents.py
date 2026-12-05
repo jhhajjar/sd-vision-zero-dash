@@ -29,7 +29,7 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-ADDRESSES_TO_ENCODE = 100
+ADDRESSES_TO_ENCODE = 400
 
 
 def log(msg: str):
@@ -54,9 +54,10 @@ def read_gc_cache_df():
     return read_file_s3(os.getenv("S3_GC_CACHE_FILENAME"))
 
 
-def gc_df_to_cache(geo_code_cache_df):
+def gc_df_to_cache(geo_code_cache_df: pd.DataFrame):
     if geo_code_cache_df is None:
         return {}
+    geo_code_cache_df.dropna(subset=[Column.LATITUDE, Column.LONGITUDE], inplace=True)
     return {
         address: (lat, lng)
         for address, lat, lng in zip(
@@ -75,7 +76,11 @@ def get_coord_cache():
 def cache_to_gc_df(cache):
     """Convert {address: (lat, lng)} to a dataframe with address, latitude, longitude columns."""
     return pd.DataFrame(
-        [(address, lat, lng) for address, (lat, lng) in cache.items()],
+        [
+            (address, lat, lng)
+            for address, (lat, lng) in cache.items()
+            if lat is not None and lng is not None
+        ],
         columns=[Column.FULL_ADDRESS, Column.LATITUDE, Column.LONGITUDE],
     )
 

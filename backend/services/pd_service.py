@@ -1,10 +1,18 @@
+import logging
 import os
 import re
 import pandas as pd
 import pytz
 
 from services.aws_service import read_file_s3
-from services.geocoding_service import geocode_address
+from services.geocoding_service import (
+    CENSUS_BATCH_SIZE,
+    Coords,
+    GeocodingError,
+    geocode_census_batch,
+    geocode_google,
+    is_proper_address,
+)
 from utils.clean import clean_float
 from utils.pd_enums import Column, translate_severity
 from utils.constants import (
@@ -19,8 +27,12 @@ from entity.generated import (
     IncidentList,
     IncidentMetadata,
 )
-from typing import Tuple
+from typing import Dict, Optional, Tuple
 from datetime import date
+
+logger = logging.getLogger(__name__)
+MAX_CONSECUTIVE_GOOGLE_ERRORS = 5
+MAX_CONSECUTIVE_CENSUS_CHUNK_ERRORS = 2
 
 
 def read_pd_csv(filter: IncidentFilter = {}) -> pd.DataFrame:
@@ -165,7 +177,7 @@ def add_full_address_column(df: pd.DataFrame) -> pd.DataFrame:
                 " and "
                 + f"{row[Column.ADDRESS_PD_INTERSECTING]} {row[Column.ADDRESS_NAME_INTERSECTING]} {row[Column.ADDRESS_SFX_INTERSECTING]}"
             )
-        address = address + ", SAN DIEGO, CA"
+        address = address.upper() + ", SAN DIEGO, CA"
         return re.sub(" +", " ", address.strip())
 
     df[Column.FULL_ADDRESS] = df.apply(construct_full_address, axis=1)
@@ -174,26 +186,98 @@ def add_full_address_column(df: pd.DataFrame) -> pd.DataFrame:
 
 def add_coords_columns(
     incidents_df: pd.DataFrame,
-    coords_cache: dict = None,
+    coords_cache: Optional[Dict[str, Coords]] = None,
     address_column=Column.FULL_ADDRESS,
     num_addresses_to_encode=None,
-):
-    unique_addresses = incidents_df[address_column].unique()
-    addresses_to_encode = (
-        unique_addresses[:num_addresses_to_encode]
-        if num_addresses_to_encode is not None
-        else unique_addresses
+    max_google_calls: Optional[int] = None,
+    max_census_calls: Optional[int] = None,
+) -> pd.DataFrame:
+    """Add latitude/longitude columns, geocoding addresses that aren't in the cache yet.
+
+    Proper addresses (number + street) go to the Census batch geocoder (free), in chunks
+    of CENSUS_BATCH_SIZE. Everything else goes to Google, one request per address.
+    Each service has its own per-run limit (counted in addresses). `coords_cache` is
+    updated in place: no-match results are stored as (None, None) so they aren't retried;
+    errors are not stored, so they are.
+    """
+    if coords_cache is None:
+        coords_cache = {}
+
+    unique_addresses = incidents_df[address_column].dropna().unique()
+    num_addresses_to_encode = min(
+        5000, num_addresses_to_encode if num_addresses_to_encode else 5000
+    )  # no more than 5k bro let's be reasonable
+    untried = [a for a in unique_addresses if a not in coords_cache][
+        :num_addresses_to_encode
+    ]
+
+    census_todo = [a for a in untried if is_proper_address(a)]
+    google_todo = [a for a in untried if not is_proper_address(a)]
+    if max_census_calls is not None:
+        census_todo = census_todo[:max_census_calls]
+    if max_google_calls is not None:
+        google_todo = google_todo[:max_google_calls]
+
+    # ---- Census, in chunks ----
+    census_done = 0
+    chunk_errors = 0
+    for start in range(0, len(census_todo), CENSUS_BATCH_SIZE):
+        if chunk_errors >= MAX_CONSECUTIVE_CENSUS_CHUNK_ERRORS:
+            logger.error(
+                "Census failed %d chunks in a row; skipping the rest this run",
+                chunk_errors,
+            )
+            break
+        chunk = census_todo[start : start + CENSUS_BATCH_SIZE]
+        try:
+            results = geocode_census_batch(chunk)
+        except GeocodingError as e:
+            chunk_errors += 1
+            logger.error("%s", e)
+            continue
+        chunk_errors = 0
+        for address, coords in results.items():
+            coords_cache[address] = coords or (None, None)
+        census_done += len(results)
+        logger.info("Census chunk done: %d/%d addresses", census_done, len(census_todo))
+
+    # ---- Google, one at a time ----
+    google_done = 0
+    google_errors = 0
+    for address in google_todo:
+        if google_errors >= MAX_CONSECUTIVE_GOOGLE_ERRORS:
+            logger.error(
+                "Google failed %d times in a row; skipping the rest this run",
+                google_errors,
+            )
+            break
+        try:
+            coords = geocode_google(address)
+        except GeocodingError as e:
+            google_errors += 1
+            logger.error("%s", e)
+            continue
+        google_errors = 0
+        coords_cache[address] = coords or (None, None)
+        google_done += 1
+
+    logger.info(
+        "Geocoded %d via Census and %d via Google (%d addresses had no cache entry)",
+        census_done,
+        google_done,
+        len(untried),
     )
-    coords_df = pd.DataFrame(
-        [
-            geocode_address(a, gc_cache=coords_cache) or (None, None)
-            for a in addresses_to_encode
-        ],
-        index=addresses_to_encode,
+
+    coords_df = pd.DataFrame.from_dict(
+        {a: coords_cache[a] for a in unique_addresses if a in coords_cache},
+        orient="index",
         columns=[Column.LATITUDE, Column.LONGITUDE],
     )
-    incidents_df = incidents_df.join(coords_df, on=address_column)
-    return incidents_df
+    # drop stale columns so join() can't raise "columns overlap"
+    out = incidents_df.drop(
+        columns=[Column.LATITUDE, Column.LONGITUDE], errors="ignore"
+    )
+    return out.join(coords_df, on=address_column)
 
 
 def filter_for_casualties(incident_df: pd.DataFrame) -> pd.DataFrame:
