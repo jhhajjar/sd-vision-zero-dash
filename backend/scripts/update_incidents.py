@@ -27,7 +27,9 @@ logging.basicConfig(
     force=True,  # replace any handlers already on the root logger
 )
 
-ADDRESSES_TO_ENCODE = 400
+logger = logging.getLogger(__name__)
+
+ADDRESSES_TO_ENCODE = 100
 
 
 def log(msg: str):
@@ -134,8 +136,9 @@ def main():
     full_geocoded_df = full_df[
         (full_df[Column.LATITUDE].notna() & full_df[Column.LONGITUDE].notna())
     ]
-    log(
-        f"DataFrame now has {full_geocoded_df[Column.FULL_ADDRESS].nunique()} unique, geocoded addresses in {full_geocoded_df.shape[0]} rows"
+    num_unique_addresses = full_df[Column.FULL_ADDRESS].nunique()
+    logger.info(
+        f"DataFrame now has {full_geocoded_df[Column.FULL_ADDRESS].nunique()}/{num_unique_addresses} unique, geocoded addresses in {full_geocoded_df.shape[0]} rows"
     )
 
     # Upload to s3

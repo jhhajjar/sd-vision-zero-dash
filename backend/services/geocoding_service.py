@@ -29,7 +29,7 @@ def geocode_address(
     params = {"address": address, "key": api_key}
 
     try:
-        response = requests.get(base_url, params=params)
+        response = requests.get(base_url, params=params, timeout=10)
         response.raise_for_status()
         data = response.json()
 
@@ -38,7 +38,7 @@ def geocode_address(
             coords = (location["lat"], location["lng"])
             gc_cache[address] = coords
             return coords
-        logger.error("Non raised error", response.__dict__)
+        logger.error("Non raised error", response.content)
         return None
     except Exception as e:
         logger.error(f"Geocoding error for {address}: {e}")
