@@ -1,0 +1,11 @@
+version = 0.1
+[default.deploy.parameters]
+stack_name = "sd-vz-incidents-job"
+resolve_s3 = true
+s3_prefix = "sd-vz-incidents-job"
+region = "us-east-2"
+profile = "sd-vz-dash"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "BucketName=\"sd-vision-zero-data\" IncidentsFilename=\"incidents.csv\" GcCacheFilename=\"geo_coords_cache.csv\""
+image_repositories = []

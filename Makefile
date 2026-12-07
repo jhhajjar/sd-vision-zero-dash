@@ -12,7 +12,7 @@ SPEC := openapi.yaml
 BACKEND_OUT := backend/entity/generated.py
 FRONTEND_OUT := frontend/src/api/schema.d.ts
 
-.PHONY: generate generate-backend generate-frontend check
+.PHONY: generate generate-backend generate-frontend check build-UpdateIncidentsFunction
 
 generate: generate-backend generate-frontend
 
@@ -42,3 +42,11 @@ check: generate
 		git status --short -- $(BACKEND_OUT) $(FRONTEND_OUT); \
 		exit 1; \
 	fi
+
+build-UpdateIncidentsFunction:
+	$(PYTHON) -m pip install -r backend/requirements.txt \
+	  --platform manylinux2014_x86_64 --only-binary=:all: \
+	  --python-version 3.11 --implementation cp \
+	  --target "$(ARTIFACTS_DIR)"
+	cp -r backend/. "$(ARTIFACTS_DIR)/"
+	rm -f "$(ARTIFACTS_DIR)/.env"
