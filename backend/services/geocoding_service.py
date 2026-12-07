@@ -3,10 +3,10 @@ import io
 import logging
 import os
 import re
-from typing import Dict, List, Optional, Tuple
 import requests
-from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+from requests.adapters import HTTPAdapter
+from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -172,3 +172,24 @@ def geocode_google(address: str) -> Optional[Tuple[float, float]]:
     raise GeocodingError(
         f"Google status {status} for {address}: {data.get('error_message', '')}"
     )
+
+
+def geocode_address(
+    address: str, gc_cache: Optional[Dict[str, Tuple[float, float]]] = None
+) -> Optional[Tuple[float, float]]:
+    """Single-address helper for other callers: Census first, Google if Census finds no match.
+
+    Returns None on no match or on error (errors are logged).
+    """
+    if not address:
+        return None
+    if gc_cache is not None and address in gc_cache:
+        return gc_cache[address]
+    try:
+        coords = geocode_census(address) or geocode_google(address)
+    except GeocodingError as e:
+        logger.error("%s", e)
+        return None
+    if coords is not None and gc_cache is not None:
+        gc_cache[address] = coords
+    return coords
