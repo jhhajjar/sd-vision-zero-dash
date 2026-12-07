@@ -29,7 +29,7 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-ADDRESSES_TO_ENCODE = 400
+ADDRESSES_TO_ENCODE = 20
 
 
 def log(msg: str):
@@ -151,6 +151,11 @@ def main():
     # Save new coordinates
     gc_cache_df = cache_to_gc_df(coord_cache)
     upload_file_s3(gc_cache_df, os.getenv("S3_GC_CACHE_FILENAME"))
+
+
+def lambda_handler(event, context):
+    main()
+    return {"status": "ok"}
 
 
 if __name__ == "__main__":
