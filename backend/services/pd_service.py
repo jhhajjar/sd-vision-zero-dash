@@ -27,7 +27,7 @@ from entity.generated import (
     IncidentList,
     IncidentMetadata,
 )
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from datetime import date
 
 logger = logging.getLogger(__name__)
@@ -184,6 +184,32 @@ def add_full_address_column(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _is_null_coords(value) -> bool:
+    """True for None, (None, None) and (NaN, NaN): what a no-match looks like, including after a CSV round trip."""
+    return value is None or value[0] is None or value[0] != value[0]
+
+
+def drop_census_only_failures(coords_cache: Dict[str, Coords]) -> Dict[str, Coords]:
+    """ONE-OFF migration for a cache built by the Census-only version.
+
+    Back then a Census miss on a proper address was final, so those entries mean
+    "Census said no" and Google never saw them. Dropping them lets the new
+    Census -> Google pipeline try Google on them. Run this once, not on every run:
+    afterwards a (None, None) means *both* geocoders said no.
+    """
+    kept = {
+        a: v
+        for a, v in coords_cache.items()
+        if not (_is_null_coords(v) and is_proper_address(a))
+    }
+    logger.info(
+        "Dropped %d Census-only failures from the cache (%d entries kept)",
+        len(coords_cache) - len(kept),
+        len(kept),
+    )
+    return kept
+
+
 def add_coords_columns(
     incidents_df: pd.DataFrame,
     coords_cache: Optional[Dict[str, Coords]] = None,
@@ -194,32 +220,36 @@ def add_coords_columns(
 ) -> pd.DataFrame:
     """Add latitude/longitude columns, geocoding addresses that aren't in the cache yet.
 
-    Proper addresses (number + street) go to the Census batch geocoder (free), in chunks
-    of CENSUS_BATCH_SIZE. Everything else goes to Google, one request per address.
-    Each service has its own per-run limit (counted in addresses). `coords_cache` is
-    updated in place: no-match results are stored as (None, None) so they aren't retried;
-    errors are not stored, so they are.
+    1. Every uncached address goes to the Census batch geocoder (free), in chunks.
+       A match is kept.
+    2. Only addresses Census answered with "no match" go to Google, one request each.
+       Google's answer is final: coordinates, or (None, None) if it finds nothing.
+
+    `coords_cache` is updated in place. An address is cached only once its outcome is
+    final. Addresses left unresolved this run are NOT cached, so the next run retries
+    them: Census errors or a skipped chunk, addresses missing from a Census response,
+    and Census misses that didn't get a Google call (budget used up, or Google erroring).
+    A Census error never sends an address to Google; only a real "no match" does.
+
+    max_census_calls / max_google_calls cap the number of addresses sent to each service.
     """
     if coords_cache is None:
         coords_cache = {}
 
-    unique_addresses = incidents_df[address_column].dropna().unique()
     num_addresses_to_encode = min(
         5000, num_addresses_to_encode if num_addresses_to_encode else 5000
     )  # no more than 5k bro let's be reasonable
-    untried = [a for a in unique_addresses if a not in coords_cache][
-        :num_addresses_to_encode
-    ]
+    logger.info(f"NUM ADDRESSES TO ENCODE: {num_addresses_to_encode}")
 
-    census_todo = [a for a in untried if is_proper_address(a)]
-    google_todo = [a for a in untried if not is_proper_address(a)]
-    if max_census_calls is not None:
-        census_todo = census_todo[:max_census_calls]
-    if max_google_calls is not None:
-        google_todo = google_todo[:max_google_calls]
+    unique_addresses = (
+        incidents_df[address_column].dropna().unique()[:num_addresses_to_encode]
+    )
+    untried = [a for a in unique_addresses if a not in coords_cache]
+    census_todo = untried if max_census_calls is None else untried[:max_census_calls]
 
-    # ---- Census, in chunks ----
-    census_done = 0
+    # ---- Stage 1: Census, in chunks ----
+    census_hits = 0
+    census_misses: List[str] = []
     chunk_errors = 0
     for start in range(0, len(census_todo), CENSUS_BATCH_SIZE):
         if chunk_errors >= MAX_CONSECUTIVE_CENSUS_CHUNK_ERRORS:
@@ -236,15 +266,28 @@ def add_coords_columns(
             logger.error("%s", e)
             continue
         chunk_errors = 0
-        for address, coords in results.items():
-            coords_cache[address] = coords or (None, None)
-        census_done += len(results)
-        logger.info("Census chunk done: %d/%d addresses", census_done, len(census_todo))
+        for address in chunk:
+            if address not in results:
+                continue  # missing from the response: unresolved, retry next run
+            coords = results[address]
+            if coords is not None:
+                coords_cache[address] = coords
+                census_hits += 1
+            else:
+                census_misses.append(address)
+        logger.info(
+            "Census chunk done: %d hits, %d misses so far",
+            census_hits,
+            len(census_misses),
+        )
 
-    # ---- Google, one at a time ----
-    google_done = 0
+    # ---- Stage 2: Google, only for real Census misses ----
+    google_calls = 0
+    google_hits = 0
     google_errors = 0
-    for address in google_todo:
+    for address in census_misses:
+        if max_google_calls is not None and google_calls >= max_google_calls:
+            break
         if google_errors >= MAX_CONSECUTIVE_GOOGLE_ERRORS:
             logger.error(
                 "Google failed %d times in a row; skipping the rest this run",
@@ -258,13 +301,20 @@ def add_coords_columns(
             logger.error("%s", e)
             continue
         google_errors = 0
-        coords_cache[address] = coords or (None, None)
-        google_done += 1
+        google_calls += 1
+        coords_cache[address] = coords if coords is not None else (None, None)
+        if coords is not None:
+            google_hits += 1
 
+    waiting = sum(1 for a in census_misses if a not in coords_cache)
     logger.info(
-        "Geocoded %d via Census and %d via Google (%d addresses had no cache entry)",
-        census_done,
-        google_done,
+        "Census matched %d of %d; Google matched %d of %d; %d Census misses still waiting for Google "
+        "(%d addresses had no cache entry)",
+        census_hits,
+        len(census_todo),
+        google_hits,
+        google_calls,
+        waiting,
         len(untried),
     )
 
