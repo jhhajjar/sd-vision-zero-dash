@@ -1,0 +1,45 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Parameters:
+  BucketName:
+    Type: String
+  IncidentsFilename:
+    Type: String
+  GcCacheFilename:
+    Type: String
+
+Resources:
+  UpdateIncidentsFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: .
+      Handler: scripts.update_incidents.lambda_handler
+      Runtime: python3.11
+      Timeout: 900
+      MemorySize: 512
+      Environment:
+        Variables:
+          S3_BUCKET: !Ref BucketName
+          S3_INCIDENTS_FILENAME: !Ref IncidentsFilename
+          S3_GC_CACHE_FILENAME: !Ref GcCacheFilename
+          GEOCODING_API_KEY: vztracker/google-geocoding-key
+          MAX_CENSUS_CALLS: "2000"
+          MAX_GOOGLE_CALLS: "300"
+          LOG_LEVEL: INFO
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref BucketName
+        - Statement:
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:vztracker/google-geocoding-key-*
+      Events:
+        Daily:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(0 1 * * ? *)    # every day at 1:00 AM
+            ScheduleExpressionTimezone: America/Los_Angeles
+            State: ENABLED
